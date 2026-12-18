@@ -213,6 +213,31 @@ router.post('/checkout/place', async (req, res) => {
       console.error('Order notification email failed:', err.message);
     }
 
+    // Email each contributor whose products were in this order (their items only)
+    try {
+      const { sendMail, isConfigured, escapeHtml: e } = require('./mailer');
+      if (isConfigured()) {
+        const rows = await Promise.all(items.map(i => db.get(
+          "SELECT p.seller_id, u.email, u.name AS seller_name FROM products p JOIN users u ON u.id = p.seller_id WHERE p.id = ? AND u.role = 'contributor'", [i.id])));
+        const bySeller = {};
+        items.forEach((i, k) => { const r = rows[k]; if (r) (bySeller[r.seller_id] ||= { ...r, items: [] }).items.push(i); });
+        for (const sel of Object.values(bySeller)) {
+          const lines = sel.items.map(i => `<li>${e(i.name)} × ${i.quantity} — ₹${i.price * i.quantity}</li>`).join('');
+          await sendMail({
+            label: 'Hathekhori Orders', to: sel.email,
+            subject: `New order #${orderId} for your product${sel.items.length > 1 ? 's' : ''}`,
+            html: `<p>Hi ${e(sel.seller_name)},</p><p>Your product was just purchased on Hathekhori (order #${orderId}).</p>
+              <ul>${lines}</ul>
+              <p><strong>Buyer:</strong> ${e(name)}<br><strong>Phone:</strong> ${e(phone || '—')}<br><strong>Address:</strong> ${e([address, city, zip, country].filter(Boolean).join(', '))}</p>
+              <p>See it any time in <a href="https://www.hathekhori.com/admin/my">My Products</a>.</p>`,
+            text: `Order #${orderId}: ${sel.items.map(i => `${i.name} x ${i.quantity}`).join(', ')}. Buyer: ${name}, ${phone || '-'}, ${[address, city, zip, country].filter(Boolean).join(', ')}`,
+          });
+        }
+      }
+    } catch (err) {
+      console.error('Contributor order email failed:', err.message);
+    }
+
     // GA4 purchase — queued so it fires once, on the confirmation page
     try {
       const products = await Promise.all(items.map(i => db.get('SELECT id, name, category FROM products WHERE id = ?', [i.id])));

@@ -4,7 +4,9 @@
   <h1><%= product ? 'Edit Product' : 'New Product' %></h1>
   <% if (error && error.length) { %><div class="alert alert-error"><%= error %></div><% } %>
 
-  <form method="POST" action="<%= product ? '/admin/products/edit/' + product.id : '/admin/products/new' %>" enctype="multipart/form-data" class="product-form">
+  <% const __base = locals.formBase || '/admin/products', __contrib = !!locals.isContributor; %>
+  <% if (__contrib) { %><p style="font-size:0.85rem;color:#8a6d00;background:#fff8e1;border:1px solid #f3dc8c;border-radius:6px;padding:10px 14px;margin-bottom:16px;">Products you add or edit are reviewed by Hathekhori before they appear on the website.</p><% } %>
+  <form method="POST" action="<%= product ? __base + '/edit/' + product.id : __base + '/new' %>" enctype="multipart/form-data" class="product-form">
     <input type="hidden" name="_csrf" value="<%= csrfToken %>">
 
     <div class="form-row">
@@ -27,7 +29,7 @@
       <% } %>
       <textarea name="description" id="descriptionField" rows="4"><%= product ? product.description : '' %></textarea>
       <div style="display:flex;align-items:center;gap:10px;margin-top:8px;">
-        <button type="button" id="genDescBtn" style="padding:8px 16px;background:#898AC4;color:#fff;border:none;border-radius:6px;font-size:0.8rem;cursor:pointer;font-family:Inter,sans-serif;">✨ Generate Description</button>
+        <button type="button" id="genDescBtn" <%= __contrib ? 'hidden' : '' %> style="padding:8px 16px;background:#898AC4;color:#fff;border:none;border-radius:6px;font-size:0.8rem;cursor:pointer;font-family:Inter,sans-serif;">✨ Generate Description</button>
         <span id="genDescStatus" style="font-size:0.78rem;color:#888;"></span>
       </div>
     </div>
@@ -45,7 +47,7 @@
 
     <div class="form-row">
       <label>Category
-        <a href="/admin/categories" target="_blank" style="font-size:0.75rem;color:#898AC4;margin-left:8px;text-decoration:none;">Manage categories →</a>
+        <a href="/admin/categories" <%= __contrib ? 'hidden' : '' %> target="_blank" style="font-size:0.75rem;color:#898AC4;margin-left:8px;text-decoration:none;">Manage categories →</a>
       </label>
       <select name="category">
         <option value="">— Select a category —</option>
@@ -149,7 +151,7 @@
 
     <div class="form-actions">
       <button type="submit" class="btn-primary"><%= product ? 'Save Changes' : 'Add Product' %></button>
-      <a href="/admin" class="btn-outline">Cancel</a>
+      <a href="<%= __contrib ? '/admin/my' : '/admin' %>" class="btn-outline">Cancel</a>
     </div>
   </form>
 </div>

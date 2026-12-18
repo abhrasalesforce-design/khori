@@ -49,13 +49,13 @@ let BASKET_ADDON_ID = null;
 
 async function getOrCreateBasketAddon() {
   if (BASKET_ADDON_ID) return BASKET_ADDON_ID;
-  let row = await db.get("SELECT id FROM products WHERE category='basket-addon' LIMIT 1");
+  let row = await db.get("SELECT id FROM (SELECT * FROM products WHERE COALESCE(approved, 1) = 1) products WHERE category='basket-addon' LIMIT 1");
   if (!row) {
     await db.run(
       "INSERT INTO products (name, description, price, stock, category, image) VALUES (?,?,?,?,?,?)",
       ['Handcrafted Gift Basket', 'A beautiful handcrafted gift basket (+₹50 add-on)', 50, 9999, 'basket-addon', 'placeholder.jpg']
     );
-    row = await db.get("SELECT id FROM products WHERE category='basket-addon' LIMIT 1");
+    row = await db.get("SELECT id FROM (SELECT * FROM products WHERE COALESCE(approved, 1) = 1) products WHERE category='basket-addon' LIMIT 1");
   }
   BASKET_ADDON_ID = row.id;
   return BASKET_ADDON_ID;
@@ -84,7 +84,7 @@ router.get('/baskets/:type', async (req, res) => {
   const slots = await Promise.all(def.slots.map(async slot => {
     const ph = slot.categories.map(() => '?').join(',');
     const products = await db.all(
-      `SELECT * FROM products WHERE category IN (${ph}) AND stock > 0 ORDER BY name ASC`,
+      `SELECT * FROM (SELECT * FROM products WHERE COALESCE(approved, 1) = 1) products WHERE category IN (${ph}) AND stock > 0 ORDER BY name ASC`,
       slot.categories
     );
     return { ...slot, products };
@@ -131,7 +131,7 @@ router.post('/baskets/:type/add', async (req, res) => {
     }
 
     for (const pid of selectedIds) {
-      const product = await db.get('SELECT * FROM products WHERE id = ?', [pid]);
+      const product = await db.get('SELECT * FROM (SELECT * FROM products WHERE COALESCE(approved, 1) = 1) products WHERE id = ?', [pid]);
       if (!product || !slot.categories.includes(product.category)) {
         errors.push(`Invalid product selected for: ${slot.label}`);
         continue;
@@ -148,7 +148,7 @@ router.post('/baskets/:type/add', async (req, res) => {
     const slots = await Promise.all(def.slots.map(async slot => {
       const ph = slot.categories.map(() => '?').join(',');
       const products = await db.all(
-        `SELECT * FROM products WHERE category IN (${ph}) AND stock > 0 ORDER BY name ASC`,
+        `SELECT * FROM (SELECT * FROM products WHERE COALESCE(approved, 1) = 1) products WHERE category IN (${ph}) AND stock > 0 ORDER BY name ASC`,
         slot.categories
       );
       return { ...slot, products };
@@ -179,7 +179,7 @@ router.post('/baskets/:type/add', async (req, res) => {
   {
     const { gaItem, ecommerce, queueGaEvent } = require('./analytics');
     const ids = addBasket ? [await getOrCreateBasketAddon(), ...toAdd] : toAdd;
-    const rows = await Promise.all(ids.map(id => db.get('SELECT * FROM products WHERE id = ?', [id])));
+    const rows = await Promise.all(ids.map(id => db.get('SELECT * FROM (SELECT * FROM products WHERE COALESCE(approved, 1) = 1) products WHERE id = ?', [id])));
     const gaItems = rows.filter(Boolean).map(p => gaItem(p, 1, applyDiscount(p.price, p.category, discountMap)));
     if (gaItems.length) queueGaEvent(req, 'add_to_cart', ecommerce(gaItems));
   }

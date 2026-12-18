@@ -68,8 +68,8 @@ router.post('/login', authLimiter, async (req, res) => {
     req.flash('error', 'Invalid email or password.');
     return res.redirect('/login');
   }
-  req.session.user = { id: user.id, name: user.name, email: user.email, is_admin: user.is_admin };
-  res.redirect(user.is_admin ? '/admin' : '/');
+  req.session.user = { id: user.id, name: user.name, email: user.email, is_admin: user.is_admin, role: user.role || null };
+  res.redirect(user.is_admin ? '/admin' : user.role === 'contributor' ? '/admin/my' : '/');
 });
 
 router.get('/register', (req, res) => {
@@ -284,9 +284,10 @@ router.get('/auth/google/callback',
       id: req.user.id,
       name: req.user.name,
       email: req.user.email,
-      is_admin: req.user.is_admin
+      is_admin: req.user.is_admin,
+      role: req.user.role || null
     };
-    res.redirect(req.user.is_admin ? '/admin' : '/');
+    res.redirect(req.user.is_admin ? '/admin' : req.user.role === 'contributor' ? '/admin/my' : '/');
   }
 );
 

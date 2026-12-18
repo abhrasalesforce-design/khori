@@ -113,7 +113,9 @@ router.get('/', requireAdmin, async (req, res) => {
 
   const banner = await db.get('SELECT * FROM banners WHERE active = 1 ORDER BY created_at DESC LIMIT 1');
   const flashMsg = req.flash('error')[0] || null;
+  const pendingApprovals = Number((await db.get("SELECT COUNT(*) AS n FROM products WHERE approval_status = 'pending'")).n);
   res.render('admin/dashboard', {
+    pendingApprovals,
     products, orders, stats, user: req.session.user,
     currentPage, totalPages, flashMsg, allCategories, filterCategory,
     ordersPage, totalOrderPages, banner,
@@ -714,6 +716,192 @@ router.post('/categories/delete/:id', requireAdmin, async (req, res) => {
   await db.run('DELETE FROM categories WHERE id = ?', [req.params.id]);
   req.flash('error', '✓ Category deleted.');
   res.redirect('/admin/categories');
+});
+
+
+// ===================== Individual contributors =====================
+// Contributors (users.role = 'contributor') list their own products, which stay
+// hidden (approved = 0) until the shop admin approves them. They only ever see
+// their own products and the orders that include them.
+const OWNER_EMAIL = 'contact.hathekhori@gmail.com';
+const SITE_URL = 'https://www.hathekhori.com';
+
+function requireContributor(req, res, next) {
+  const u = req.session.user;
+  if (!u) return res.redirect('/login');
+  if (u.role !== 'contributor') return res.redirect(u.is_admin ? '/admin' : '/');
+  next();
+}
+
+const esc = v => require('./mailer').escapeHtml(v);
+
+function notify(to, subject, html) {
+  const { sendMail, isConfigured } = require('./mailer');
+  if (!isConfigured() || !to) return;
+  sendMail({ label: 'Hathekhori', to, subject, html, text: html.replace(/<[^>]+>/g, '') })
+    .catch(err => console.error('[Contributors] email failed:', err.message));
+}
+
+function productFields(body) {
+  const { name, description, price, stock, category, dim_l, dim_b, dim_h, material, care_instructions, origin, craft_type } = body;
+  return {
+    name, description, price: parseFloat(price), stock: parseInt(stock) || 0, category: category || 'general',
+    dimension: (dim_l && dim_b && dim_h) ? `${dim_l.trim()} × ${dim_b.trim()} × ${dim_h.trim()}` : null,
+    material: material || null, care_instructions: care_instructions || null, origin: origin || null, craft_type: craft_type || null,
+  };
+}
+
+async function ownProduct(req) {
+  return db.get('SELECT * FROM products WHERE id = ? AND seller_id = ?', [req.params.id, req.session.user.id]);
+}
+
+// --- Contributor: dashboard (own products + purchases of them) ---
+router.get('/my', requireContributor, async (req, res) => {
+  const uid = req.session.user.id;
+  const products = await db.all('SELECT * FROM products WHERE seller_id = ? ORDER BY id DESC', [uid]);
+  const rows = await db.all(`
+    SELECT o.id AS order_id, o.created_at, o.status, o.name, o.phone, o.email, o.address, o.city, o.zip, o.country,
+           oi.quantity, oi.price, p.id AS product_id, p.name AS product_name
+    FROM order_items oi
+    JOIN orders o ON o.id = oi.order_id
+    JOIN products p ON p.id = oi.product_id
+    WHERE p.seller_id = ? AND o.status NOT IN ('payment_pending')
+    ORDER BY o.id DESC`, [uid]);
+  const orders = [];
+  for (const r of rows) {
+    let o = orders.find(x => x.id === r.order_id);
+    if (!o) orders.push(o = { id: r.order_id, created_at: r.created_at, status: r.status, name: r.name, phone: r.phone, email: r.email,
+      address: [r.address, r.city, r.zip, r.country].filter(Boolean).join(', '), items: [], total: 0 });
+    o.items.push({ id: r.product_id, name: r.product_name, quantity: r.quantity, price: r.price });
+    o.total += r.price * r.quantity;
+  }
+  res.render('admin/my', { user: req.session.user, products, orders, flashMsg: req.flash('error')[0] || null });
+});
+
+router.get('/my/products/new', requireContributor, async (req, res) => {
+  res.render('admin/product-form', { product: null, error: req.flash('error'), user: req.session.user,
+    suggestions: await getProductSuggestions(), categoryTree: await getCategoryTree(), formBase: '/admin/my/products', isContributor: true });
+});
+
+router.post('/my/products/new', requireContributor, upload.array('images', 10), csrfAfterMulter, async (req, res) => {
+  try {
+    const f = productFields(req.body);
+    if (!f.name || !(f.price >= 0)) { req.flash('error', 'Name and price are required.'); return res.redirect('/admin/my/products/new'); }
+    const uploaded = await saveImages(req.files);
+    await db.run(
+      `INSERT INTO products (name, description, price, stock, image, images, category, dimension, material, care_instructions, origin, craft_type, seller_id, approved, approval_status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'pending')`,
+      [f.name, f.description, f.price, f.stock, uploaded[0] || 'placeholder.jpg', uploaded.length ? JSON.stringify(uploaded) : null,
+       f.category, f.dimension, f.material, f.care_instructions, f.origin, f.craft_type, req.session.user.id]);
+    notify(OWNER_EMAIL, `New product awaiting approval: ${f.name}`,
+      `<p><strong>${esc(req.session.user.name)}</strong> submitted <strong>${esc(f.name)}</strong> (₹${f.price}).</p><p><a href="${SITE_URL}/admin/approvals">Review in Approvals →</a></p>`);
+    req.flash('error', '✓ Product submitted. It will appear on the website once Hathekhori approves it.');
+    res.redirect('/admin/my');
+  } catch (err) {
+    console.error('Contributor add product error:', err);
+    req.flash('error', 'Failed to save product. Please try again.');
+    res.redirect('/admin/my/products/new');
+  }
+});
+
+router.get('/my/products/edit/:id', requireContributor, async (req, res) => {
+  const product = await ownProduct(req);
+  if (!product) return res.redirect('/admin/my');
+  res.render('admin/product-form', { product, error: req.flash('error'), user: req.session.user,
+    suggestions: await getProductSuggestions(), categoryTree: await getCategoryTree(), formBase: '/admin/my/products', isContributor: true });
+});
+
+router.post('/my/products/edit/:id', requireContributor, upload.array('images', 10), csrfAfterMulter, async (req, res) => {
+  try {
+    const product = await ownProduct(req);
+    if (!product) return res.redirect('/admin/my');
+    const f = productFields(req.body);
+    let image = product.image, images = product.images || null;
+    if (req.files && req.files.length) { const up = await saveImages(req.files); image = up[0]; images = JSON.stringify(up); }
+    // Any change goes back for approval and is hidden until approved
+    await db.run(
+      `UPDATE products SET name=?, description=?, price=?, stock=?, image=?, images=?, category=?, dimension=?, material=?, care_instructions=?, origin=?, craft_type=?,
+       approved=0, approval_status='pending', approval_note=NULL WHERE id=? AND seller_id=?`,
+      [f.name, f.description, f.price, f.stock, image, images, f.category, f.dimension, f.material, f.care_instructions, f.origin, f.craft_type, product.id, req.session.user.id]);
+    notify(OWNER_EMAIL, `Product edited, awaiting approval: ${f.name}`,
+      `<p><strong>${esc(req.session.user.name)}</strong> edited <strong>${esc(f.name)}</strong> (₹${f.price}).</p><p><a href="${SITE_URL}/admin/approvals">Review in Approvals →</a></p>`);
+    req.flash('error', '✓ Changes submitted for approval. The product is hidden from the website until approved.');
+    res.redirect('/admin/my');
+  } catch (err) {
+    console.error('Contributor edit product error:', err);
+    req.flash('error', 'Failed to update product. Please try again.');
+    res.redirect('/admin/my/products/edit/' + req.params.id);
+  }
+});
+
+router.post('/my/products/delete/:id', requireContributor, async (req, res) => {
+  await db.run('DELETE FROM products WHERE id = ? AND seller_id = ?', [req.params.id, req.session.user.id]);
+  req.flash('error', '✓ Product deleted.');
+  res.redirect('/admin/my');
+});
+
+// --- Shop admin: manage contributors ---
+router.get('/contributors', requireAdmin, async (req, res) => {
+  const contributors = await db.all(`
+    SELECT u.id, u.name, u.email, u.created_at,
+      (SELECT COUNT(*) FROM products p WHERE p.seller_id = u.id) AS total,
+      (SELECT COUNT(*) FROM products p WHERE p.seller_id = u.id AND COALESCE(p.approved, 1) = 1) AS live,
+      (SELECT COUNT(*) FROM products p WHERE p.seller_id = u.id AND p.approval_status = 'pending') AS pending
+    FROM users u WHERE u.role = 'contributor' ORDER BY u.id`);
+  res.render('admin/contributors', { user: req.session.user, contributors, flashMsg: req.flash('error')[0] || null });
+});
+
+router.post('/contributors/new', requireAdmin, async (req, res) => {
+  const name = String(req.body.name || '').trim(), email = String(req.body.email || '').trim().toLowerCase(), password = String(req.body.password || '');
+  if (!name || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { req.flash('error', '✗ Enter a name and a valid email.'); return res.redirect('/admin/contributors'); }
+  const existing = await db.get('SELECT id, is_admin FROM users WHERE LOWER(email) = ?', [email]);
+  if (existing) {
+    if (existing.is_admin) { req.flash('error', '✗ That email belongs to an admin.'); return res.redirect('/admin/contributors'); }
+    await db.run("UPDATE users SET role = 'contributor' WHERE id = ?", [existing.id]);
+    req.flash('error', `✓ ${email} already had an account and is now a contributor (their password is unchanged).`);
+    return res.redirect('/admin/contributors');
+  }
+  if (password.length < 6) { req.flash('error', '✗ Password must be at least 6 characters.'); return res.redirect('/admin/contributors'); }
+  const bcrypt = require('bcrypt');
+  await db.run("INSERT INTO users (name, email, password, role) VALUES (?, ?, ?, 'contributor')", [name, email, await bcrypt.hash(password, 10)]);
+  notify(email, 'You are now a Hathekhori contributor',
+    `<p>Hi ${esc(name)},</p><p>You can now list your handmade products on Hathekhori. Log in at <a href="${SITE_URL}/login">${SITE_URL}/login</a> with this email and the password you were given, then open <strong>My Products</strong>.</p><p>Every product is reviewed by Hathekhori before it appears on the website. You can change your password under My Products → Change Password.</p>`);
+  req.flash('error', `✓ Contributor ${name} (${email}) created.`);
+  res.redirect('/admin/contributors');
+});
+
+router.post('/contributors/:id/remove', requireAdmin, async (req, res) => {
+  await db.run("UPDATE users SET role = NULL WHERE id = ? AND role = 'contributor'", [req.params.id]);
+  await db.run('UPDATE products SET approved = 0 WHERE seller_id = ?', [req.params.id]);
+  req.flash('error', '✓ Contributor access removed and their products hidden from the website.');
+  res.redirect('/admin/contributors');
+});
+
+// --- Shop admin: product approvals ---
+router.get('/approvals', requireAdmin, async (req, res) => {
+  const pending = await db.all(`
+    SELECT p.*, u.name AS seller_name, u.email AS seller_email FROM products p
+    LEFT JOIN users u ON u.id = p.seller_id
+    WHERE p.approval_status = 'pending' ORDER BY p.id`);
+  res.render('admin/approvals', { user: req.session.user, pending, flashMsg: req.flash('error')[0] || null });
+});
+
+router.post('/approvals/:id/:decision', requireAdmin, async (req, res) => {
+  const p = await db.get('SELECT p.*, u.email AS seller_email, u.name AS seller_name FROM products p LEFT JOIN users u ON u.id = p.seller_id WHERE p.id = ?', [req.params.id]);
+  if (!p) return res.redirect('/admin/approvals');
+  if (req.params.decision === 'approve') {
+    await db.run("UPDATE products SET approved = 1, approval_status = 'approved', approval_note = NULL WHERE id = ?", [p.id]);
+    notify(p.seller_email, `Approved: ${p.name} is now live`,
+      `<p>Hi ${esc(p.seller_name)},</p><p>Your product <strong>${esc(p.name)}</strong> has been approved and is now on the website: <a href="${SITE_URL}/product/${p.id}">${SITE_URL}/product/${p.id}</a></p>`);
+    req.flash('error', `✓ "${p.name}" approved and live.`);
+  } else {
+    const note = String(req.body.note || '').trim().slice(0, 500) || null;
+    await db.run("UPDATE products SET approved = 0, approval_status = 'rejected', approval_note = ? WHERE id = ?", [note, p.id]);
+    notify(p.seller_email, `Changes needed: ${p.name}`,
+      `<p>Hi ${esc(p.seller_name)},</p><p>Your product <strong>${esc(p.name)}</strong> was not approved yet.${note ? ` Note from Hathekhori: <em>${esc(note)}</em>` : ''}</p><p>You can edit it in <a href="${SITE_URL}/admin/my">My Products</a> and it will be reviewed again.</p>`);
+    req.flash('error', `✓ "${p.name}" sent back to the contributor.`);
+  }
+  res.redirect('/admin/approvals');
 });
 
 module.exports = router;

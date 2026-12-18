@@ -1,0 +1,36 @@
+<%- include('../partials/header') %>
+<div class="admin-container">
+  <%- include('_flash') %>
+  <div class="admin-header">
+    <h1>Product Approvals</h1>
+    <div class="admin-actions">
+      <a href="/admin" class="btn-outline">← Dashboard</a>
+      <a href="/admin/contributors" class="btn-outline">👥 Contributors</a>
+    </div>
+  </div>
+  <% if (!pending.length) { %>
+    <p style="color:#888;text-align:center;padding:40px 0;">Nothing waiting for approval. 🎉</p>
+  <% } %>
+  <% pending.forEach(p => { let imgs = []; try { imgs = p.images ? JSON.parse(p.images) : [p.image]; } catch (e) { imgs = [p.image]; } %>
+    <div style="display:flex;gap:18px;flex-wrap:wrap;background:#fff;border:1px solid #e8dde3;border-radius:10px;padding:18px;margin-bottom:16px;">
+      <div style="display:flex;gap:6px;flex-wrap:wrap;max-width:260px;">
+        <% imgs.slice(0, 4).forEach(i => { %><img src="<%= cdnImg(i, 240) %>" alt="" style="width:120px;height:120px;object-fit:cover;border-radius:6px;border:1px solid #eee;" onerror="this.onerror=null;this.src='/images/no-image.jpg'"><% }) %>
+      </div>
+      <div style="flex:1;min-width:240px;font-size:0.85rem;color:#3a3a5c;">
+        <h3 style="margin:0 0 4px;"><%= p.name %></h3>
+        <p style="margin:0 0 8px;color:#888;">by <strong><%= p.seller_name || '—' %></strong> (<%= p.seller_email || '' %>) · ₹<%= Number(p.price).toFixed(2) %> · stock <%= p.stock %> · <%= p.category %></p>
+        <p style="margin:0 0 8px;white-space:pre-line;max-height:120px;overflow:auto;"><%= p.description || '' %></p>
+        <% if (p.dimension || p.material) { %><p style="margin:0 0 12px;color:#666;"><%= [p.dimension, p.material].filter(Boolean).join(' · ') %></p><% } %>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+          <form method="POST" action="/admin/approvals/<%= p.id %>/approve"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button type="submit" class="btn-primary">✓ Approve</button></form>
+          <form method="POST" action="/admin/approvals/<%= p.id %>/reject" style="display:flex;gap:8px;flex:1;min-width:240px;">
+            <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+            <input name="note" placeholder="Note for the contributor (what to change)" style="flex:1;padding:8px 12px;border:1px solid #e8dde3;border-radius:6px;">
+            <button type="submit" class="btn-outline">Send back</button>
+          </form>
+        </div>
+      </div>
+    </div>
+  <% }) %>
+</div>
+<%- include('../partials/footer') %>

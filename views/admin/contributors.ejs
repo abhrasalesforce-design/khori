@@ -1,0 +1,38 @@
+<%- include('../partials/header') %>
+<div class="admin-container">
+  <%- include('_flash') %>
+  <div class="admin-header">
+    <h1>Contributors</h1>
+    <div class="admin-actions">
+      <a href="/admin" class="btn-outline">← Dashboard</a>
+      <a href="/admin/approvals" class="btn-primary">✅ Approvals</a>
+    </div>
+  </div>
+  <p style="font-size:0.82rem;color:#888;margin:-8px 0 20px;">Individual contributors can list products (shown only after you approve them) and see purchases of their own products. They can't see anything else in admin.</p>
+
+  <form method="POST" action="/admin/contributors/new" style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;background:#fff;border:1px solid #e8dde3;border-radius:10px;padding:16px;margin-bottom:24px;">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <label style="flex:1;min-width:160px;font-size:0.75rem;color:#666;">Name<input name="name" required style="width:100%;padding:9px 12px;border:1px solid #e8dde3;border-radius:6px;margin-top:4px;"></label>
+    <label style="flex:1;min-width:200px;font-size:0.75rem;color:#666;">Email<input name="email" type="email" required style="width:100%;padding:9px 12px;border:1px solid #e8dde3;border-radius:6px;margin-top:4px;"></label>
+    <label style="flex:1;min-width:160px;font-size:0.75rem;color:#666;">Temporary password<input name="password" type="text" minlength="6" placeholder="min 6 characters" style="width:100%;padding:9px 12px;border:1px solid #e8dde3;border-radius:6px;margin-top:4px;"></label>
+    <button type="submit" class="btn-primary">+ Add contributor</button>
+  </form>
+
+  <% if (!contributors.length) { %>
+    <p style="color:#888;text-align:center;padding:30px 0;">No contributors yet.</p>
+  <% } else { %>
+  <div class="admin-table-wrap"><table class="admin-table">
+    <thead><tr><th>Name</th><th>Email</th><th>Products</th><th>Live</th><th>Pending</th><th>Actions</th></tr></thead>
+    <tbody>
+    <% contributors.forEach(c => { %>
+      <tr>
+        <td><%= c.name %></td><td><%= c.email %></td><td><%= c.total %></td><td><%= c.live %></td><td><%= c.pending %></td>
+        <td><form method="POST" action="/admin/contributors/<%= c.id %>/remove" style="display:inline" onsubmit="return confirm('Remove contributor access? Their products will be hidden from the website.')">
+          <input type="hidden" name="_csrf" value="<%= csrfToken %>"><button type="submit" class="btn-sm btn-danger">Remove access</button></form></td>
+      </tr>
+    <% }) %>
+    </tbody>
+  </table></div>
+  <% } %>
+</div>
+<%- include('../partials/footer') %>

@@ -54,7 +54,7 @@ router.post('/wishlist/toggle', requireLogin, async (req, res) => {
 router.get('/wishlist', requireLogin, async (req, res) => {
   const userId = req.session.user.id;
   const products = await db.all(
-    `SELECT p.* FROM products p
+    `SELECT p.* FROM (SELECT * FROM (SELECT * FROM products WHERE COALESCE(approved, 1) = 1) products WHERE COALESCE(approved, 1) = 1) p
      INNER JOIN wishlists w ON w.product_id = p.id
      WHERE w.user_id = ?
      ORDER BY w.created_at DESC`,

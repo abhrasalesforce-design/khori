@@ -29,8 +29,8 @@ router.get('/', async (req, res) => {
   let products, totalProducts;
 
   if (search) {
-    countSql = 'SELECT COUNT(*) as total FROM products WHERE name LIKE ? OR description LIKE ?';
-    dataSql  = `SELECT * FROM products WHERE name LIKE ? OR description LIKE ? ORDER BY ${orderBy} LIMIT ? OFFSET ?`;
+    countSql = 'SELECT COUNT(*) as total FROM (SELECT * FROM products WHERE COALESCE(approved, 1) = 1) products WHERE name LIKE ? OR description LIKE ?';
+    dataSql  = `SELECT * FROM (SELECT * FROM products WHERE COALESCE(approved, 1) = 1) products WHERE name LIKE ? OR description LIKE ? ORDER BY ${orderBy} LIMIT ? OFFSET ?`;
     params   = [`%${search}%`, `%${search}%`];
     const countRow = await db.get(countSql, params);
     totalProducts = countRow ? countRow.total : 0;
@@ -38,15 +38,15 @@ router.get('/', async (req, res) => {
   } else if (category === 'hand-made-jewelry') {
     const jewelryCats = ['earrings', 'pendants', 'terracotta'];
     const placeholders = jewelryCats.map(() => '?').join(',');
-    countSql = `SELECT COUNT(*) as total FROM products WHERE category IN (${placeholders})`;
-    dataSql  = `SELECT * FROM products WHERE category IN (${placeholders}) ORDER BY ${orderBy} LIMIT ? OFFSET ?`;
+    countSql = `SELECT COUNT(*) as total FROM (SELECT * FROM products WHERE COALESCE(approved, 1) = 1) products WHERE category IN (${placeholders})`;
+    dataSql  = `SELECT * FROM (SELECT * FROM products WHERE COALESCE(approved, 1) = 1) products WHERE category IN (${placeholders}) ORDER BY ${orderBy} LIMIT ? OFFSET ?`;
     params   = jewelryCats;
     const countRow = await db.get(countSql, params);
     totalProducts = countRow ? countRow.total : 0;
     products = await db.all(dataSql, [...params, perPage, offset]);
   } else if (category === 'hand-painted-tote-bags') {
-    countSql = 'SELECT COUNT(*) as total FROM products WHERE category = ?';
-    dataSql  = `SELECT * FROM products WHERE category = ? ORDER BY ${orderBy} LIMIT ? OFFSET ?`;
+    countSql = 'SELECT COUNT(*) as total FROM (SELECT * FROM products WHERE COALESCE(approved, 1) = 1) products WHERE category = ?';
+    dataSql  = `SELECT * FROM (SELECT * FROM products WHERE COALESCE(approved, 1) = 1) products WHERE category = ? ORDER BY ${orderBy} LIMIT ? OFFSET ?`;
     params   = ['hand-painted'];
     const countRow = await db.get(countSql, params);
     totalProducts = countRow ? countRow.total : 0;
@@ -54,22 +54,22 @@ router.get('/', async (req, res) => {
   } else if (category === 'mini-canvas-art-work') {
     const canvasCats = ['mini-canvas', 'scenic'];
     const placeholders = canvasCats.map(() => '?').join(',');
-    countSql = `SELECT COUNT(*) as total FROM products WHERE category IN (${placeholders})`;
-    dataSql  = `SELECT * FROM products WHERE category IN (${placeholders}) ORDER BY ${orderBy} LIMIT ? OFFSET ?`;
+    countSql = `SELECT COUNT(*) as total FROM (SELECT * FROM products WHERE COALESCE(approved, 1) = 1) products WHERE category IN (${placeholders})`;
+    dataSql  = `SELECT * FROM (SELECT * FROM products WHERE COALESCE(approved, 1) = 1) products WHERE category IN (${placeholders}) ORDER BY ${orderBy} LIMIT ? OFFSET ?`;
     params   = canvasCats;
     const countRow = await db.get(countSql, params);
     totalProducts = countRow ? countRow.total : 0;
     products = await db.all(dataSql, [...params, perPage, offset]);
   } else if (category) {
-    countSql = 'SELECT COUNT(*) as total FROM products WHERE category = ?';
-    dataSql  = `SELECT * FROM products WHERE category = ? ORDER BY ${orderBy} LIMIT ? OFFSET ?`;
+    countSql = 'SELECT COUNT(*) as total FROM (SELECT * FROM products WHERE COALESCE(approved, 1) = 1) products WHERE category = ?';
+    dataSql  = `SELECT * FROM (SELECT * FROM products WHERE COALESCE(approved, 1) = 1) products WHERE category = ? ORDER BY ${orderBy} LIMIT ? OFFSET ?`;
     params   = [category];
     const countRow = await db.get(countSql, params);
     totalProducts = countRow ? countRow.total : 0;
     products = await db.all(dataSql, [...params, perPage, offset]);
   } else if (!sort) {
     // Round-robin across all categories, reshuffled on every request
-    const allProducts = await db.all('SELECT * FROM products ORDER BY RANDOM()');
+    const allProducts = await db.all('SELECT * FROM (SELECT * FROM products WHERE COALESCE(approved, 1) = 1) products ORDER BY RANDOM()');
     totalProducts = allProducts.length;
     // Group by category preserving random order
     const byCategory = {};
@@ -88,8 +88,8 @@ router.get('/', async (req, res) => {
     }
     products = interleaved.slice(offset, offset + perPage);
   } else {
-    countSql = 'SELECT COUNT(*) as total FROM products';
-    dataSql  = `SELECT * FROM products ORDER BY ${orderBy} LIMIT ? OFFSET ?`;
+    countSql = 'SELECT COUNT(*) as total FROM (SELECT * FROM products WHERE COALESCE(approved, 1) = 1) products';
+    dataSql  = `SELECT * FROM (SELECT * FROM products WHERE COALESCE(approved, 1) = 1) products ORDER BY ${orderBy} LIMIT ? OFFSET ?`;
     params   = [];
     const countRow = await db.get(countSql, params);
     totalProducts = countRow ? countRow.total : 0;
@@ -98,7 +98,7 @@ router.get('/', async (req, res) => {
 
   const totalPages = Math.ceil(totalProducts / perPage);
 
-  const catRows = await db.all('SELECT DISTINCT category FROM products');
+  const catRows = await db.all('SELECT DISTINCT category FROM (SELECT * FROM products WHERE COALESCE(approved, 1) = 1) products');
   const rawCats = catRows.map(r => r.category);
 
   const jewelrySet  = new Set(['earrings', 'pendants', 'terracotta']);
@@ -140,12 +140,12 @@ router.get('/', async (req, res) => {
 });
 
 router.get('/product/:id', async (req, res) => {
-  const product = await db.get('SELECT * FROM products WHERE id = ?', [req.params.id]);
+  const product = await db.get('SELECT * FROM (SELECT * FROM products WHERE COALESCE(approved, 1) = 1) products WHERE id = ?', [req.params.id]);
   if (!product) return res.redirect('/');
 
   // Related products: same category, excluding current
   const relatedProducts = await db.all(
-    'SELECT * FROM products WHERE category = ? AND id != ? ORDER BY created_at DESC LIMIT 4',
+    'SELECT * FROM (SELECT * FROM products WHERE COALESCE(approved, 1) = 1) products WHERE category = ? AND id != ? ORDER BY created_at DESC LIMIT 4',
     [product.category, product.id]
   );
 
@@ -227,10 +227,10 @@ router.get('/collection/:slug', async (req, res, next) => {
   const sub = typeof req.query.sub === 'string' && req.query.sub ? req.query.sub : null;
   let products;
   if (sub) {
-    products = await db.all('SELECT * FROM products WHERE category = ? ORDER BY created_at DESC', [sub]);
+    products = await db.all('SELECT * FROM (SELECT * FROM products WHERE COALESCE(approved, 1) = 1) products WHERE category = ? ORDER BY created_at DESC', [sub]);
   } else {
     const ph = slugs.map(() => '?').join(',');
-    products = await db.all(`SELECT * FROM products WHERE category IN (${ph}) ORDER BY created_at DESC`, slugs);
+    products = await db.all(`SELECT * FROM (SELECT * FROM products WHERE COALESCE(approved, 1) = 1) products WHERE category IN (${ph}) ORDER BY created_at DESC`, slugs);
   }
   const discountMap = await getDiscountMap();
   const subName = sub ? ((group.children.find(c => c.slug === sub) || {}).name || sub.replace(/-/g, ' ')) : null;

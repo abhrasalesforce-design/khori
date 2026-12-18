@@ -93,7 +93,7 @@
       <% if (user) { %>
         <a href="/orders">My Orders</a>
         <a href="/wishlist">Wishlist</a>
-        <% if (user.is_admin) { %><a href="/admin">Admin</a><% } %>
+        <% if (user.is_admin) { %><a href="/admin">Admin</a><% } else if (user.role === 'contributor') { %><a href="/admin/my">My Products</a><% } %>
         <a href="/logout">Logout</a>
       <% } else { %>
         <a href="/login">Login</a>
@@ -157,6 +157,8 @@
           <a href="/wishlist" class="mobile-nav-link" onclick="closeMenu()">Wishlist</a>
           <% if (user.is_admin) { %>
             <a href="/admin" class="mobile-nav-link" onclick="closeMenu()">Admin</a>
+          <% } else if (user.role === 'contributor') { %>
+            <a href="/admin/my" class="mobile-nav-link" onclick="closeMenu()">My Products</a>
           <% } %>
           <a href="/logout" class="mobile-nav-link">Logout</a>
         <% } else { %>

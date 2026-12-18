@@ -50,7 +50,7 @@ router.post('/cart/coupon/remove', (req, res) => {
 router.post('/cart/add', async (req, res) => {
   const { product_id, quantity } = req.body;
   const qty = parseInt(quantity) || 1;
-  const product = await db.get('SELECT * FROM products WHERE id = ?', [product_id]);
+  const product = await db.get('SELECT * FROM (SELECT * FROM products WHERE COALESCE(approved, 1) = 1) products WHERE id = ?', [product_id]);
   if (!product || product.stock < 1) return res.redirect('/');
   if (!req.session.cart) req.session.cart = [];
   const existing = req.session.cart.find(i => i.id == product_id);
@@ -83,7 +83,7 @@ router.post('/cart/remove', async (req, res) => {
   const { product_id } = req.body;
   const removed = (req.session.cart || []).find(i => i.id == product_id);
   if (removed) {
-    const product = await db.get('SELECT * FROM products WHERE id = ?', [removed.id]);
+    const product = await db.get('SELECT * FROM (SELECT * FROM products WHERE COALESCE(approved, 1) = 1) products WHERE id = ?', [removed.id]);
     if (product) {
       const price = applyDiscount(product.price, product.category, await getDiscountMap());
       queueGaEvent(req, 'remove_from_cart', ecommerce([gaItem(product, removed.quantity, price)]));

@@ -22,7 +22,7 @@ function applyDiscount(price, category, discountMap) {
 // Resolve cart session items into priced line items.
 async function resolveCartItems(cart) {
   const rows = await Promise.all(cart.map(async item => {
-    const product = await db.get('SELECT * FROM products WHERE id = ?', [item.id]);
+    const product = await db.get('SELECT * FROM (SELECT * FROM products WHERE COALESCE(approved, 1) = 1) products WHERE id = ?', [item.id]);
     if (!product) return null;
     return { ...product, quantity: item.quantity };
   }));

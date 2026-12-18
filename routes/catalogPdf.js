@@ -234,7 +234,7 @@ async function priced(rows) {
 
 // ---------- Catalogue ----------
 async function buildCatalogue(stream) {
-  const products = await priced(await db.all("SELECT * FROM products WHERE category != 'basket-addon' ORDER BY name"));
+  const products = await priced(await db.all("SELECT * FROM (SELECT * FROM products WHERE COALESCE(approved, 1) = 1) products WHERE category != 'basket-addon' ORDER BY name"));
   const cats = await db.all('SELECT * FROM categories ORDER BY sort_order, id');
   const parents = cats.filter(c => !c.parent_id);
   const groups = parents.map(p => {
@@ -304,7 +304,7 @@ async function buildBaskets(stream) {
     const slots = [];
     for (const s of def.slots) {
       const ph = s.categories.map(() => '?').join(',');
-      const items = await priced(await db.all(`SELECT * FROM products WHERE category IN (${ph}) AND stock > 0 ORDER BY name ASC`, s.categories));
+      const items = await priced(await db.all(`SELECT * FROM (SELECT * FROM products WHERE COALESCE(approved, 1) = 1) products WHERE category IN (${ph}) AND stock > 0 ORDER BY name ASC`, s.categories));
       slots.push({ ...s, items });
     }
     let lo = 0, hi = 0;

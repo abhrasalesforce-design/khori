@@ -1,0 +1,3 @@
+<% if (locals.flashMsg) { const __bad = String(flashMsg).startsWith('✗'); %>
+  <div style="background:<%= __bad ? '#fef2f2' : '#f0fdf4' %>;border:1px solid <%= __bad ? '#fca5a5' : '#86efac' %>;color:<%= __bad ? '#991b1b' : '#166534' %>;padding:12px 20px;border-radius:6px;margin-bottom:20px;font-size:0.85rem;"><%= flashMsg %></div>
+<% } %>

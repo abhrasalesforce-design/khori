@@ -214,7 +214,7 @@ app.get('/sitemap.xml', async (req, res) => {
       if (!staticUrls.some(u => u.loc === loc)) staticUrls.push({ loc, priority: '0.9', changefreq: 'weekly' });
     }
   } catch (_) {}
-  const products = await db.all('SELECT id, created_at FROM products ORDER BY id');
+  const products = await db.all('SELECT id, created_at FROM (SELECT * FROM products WHERE COALESCE(approved, 1) = 1) products ORDER BY id');
   const today = new Date().toISOString().split('T')[0];
   const urls = [
     ...staticUrls.map(u => `  <url>\n    <loc>${base}${u.loc}</loc>\n    <changefreq>${u.changefreq}</changefreq>\n    <priority>${u.priority}</priority>\n  </url>`),
@@ -290,7 +290,7 @@ async function autoSeed() {
   }
 
   // Only seed products if database is completely empty
-  const productCount = await db.get('SELECT COUNT(*) as count FROM products');
+  const productCount = await db.get('SELECT COUNT(*) as count FROM (SELECT * FROM products WHERE COALESCE(approved, 1) = 1) products');
   if (productCount && productCount.count > 0) {
     console.log(`Skipping seed — ${productCount.count} products already exist.`);
     return;
