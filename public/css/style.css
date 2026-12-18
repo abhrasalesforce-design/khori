@@ -2961,3 +2961,5 @@ a.stars:hover .stars-text { color: #898AC4; text-decoration: underline; }
 .ro-body textarea:focus { border-color: #898AC4; }
 .ro-submit { width: 100%; padding: 14px; margin-top: 6px; background: #898AC4; border-color: #898AC4; color: #fff; }
 @media (max-width: 520px) { .ro-item { padding: 14px; gap: 12px; } .ro-item img { width: 60px; height: 60px; } }
+.pd-artist { margin: -4px 0 12px; font-size: 0.92rem; color: #6b6b8a; }
+.pd-artist strong { color: #3a3a5c; font-weight: 600; }

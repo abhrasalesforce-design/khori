@@ -185,6 +185,17 @@ async function initDb() {
     await pool.query(`ALTER TABLE products ADD COLUMN IF NOT EXISTS approved INTEGER DEFAULT 1`).catch(() => {});
     await pool.query(`ALTER TABLE products ADD COLUMN IF NOT EXISTS approval_status TEXT`).catch(() => {});
     await pool.query(`ALTER TABLE products ADD COLUMN IF NOT EXISTS approval_note TEXT`).catch(() => {});
+    await pool.query(`ALTER TABLE products ADD COLUMN IF NOT EXISTS artist_name TEXT`).catch(() => {});
+    // One-time data changes run once, recorded in app_migrations
+    await pool.query(`CREATE TABLE IF NOT EXISTS app_migrations (name TEXT PRIMARY KEY, ran_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)`).catch(() => {});
+    {
+      const done = await pool.query(`SELECT 1 FROM app_migrations WHERE name = 'artist_raya_2026_12'`).catch(() => ({ rows: [1] }));
+      if (!done.rows.length) {
+        await pool.query(`UPDATE products SET artist_name = 'Raya Bhattacharjee'`);
+        await pool.query(`INSERT INTO app_migrations (name) VALUES ('artist_raya_2026_12')`);
+        console.log('[Migration] Artist name set to Raya Bhattacharjee on existing products');
+      }
+    }
     await pool.query(`CREATE TABLE IF NOT EXISTS banners (
       id SERIAL PRIMARY KEY, image TEXT NOT NULL, eyebrow TEXT, heading TEXT,
       subheading TEXT, cta_text TEXT, cta_link TEXT, active INTEGER DEFAULT 1,
@@ -249,6 +260,14 @@ async function initDb() {
     try { sqliteDb.exec(`ALTER TABLE products ADD COLUMN approved INTEGER DEFAULT 1`); } catch (_) {}
     try { sqliteDb.exec(`ALTER TABLE products ADD COLUMN approval_status TEXT`); } catch (_) {}
     try { sqliteDb.exec(`ALTER TABLE products ADD COLUMN approval_note TEXT`); } catch (_) {}
+    try { sqliteDb.exec(`ALTER TABLE products ADD COLUMN artist_name TEXT`); } catch (_) {}
+    try {
+      sqliteDb.exec(`CREATE TABLE IF NOT EXISTS app_migrations (name TEXT PRIMARY KEY, ran_at DATETIME DEFAULT CURRENT_TIMESTAMP)`);
+      if (!sqliteDb.prepare(`SELECT 1 FROM app_migrations WHERE name = 'artist_raya_2026_12'`).get()) {
+        sqliteDb.exec(`UPDATE products SET artist_name = 'Raya Bhattacharjee'`);
+        sqliteDb.exec(`INSERT INTO app_migrations (name) VALUES ('artist_raya_2026_12')`);
+      }
+    } catch (_) {}
     try { sqliteDb.exec(`CREATE TABLE IF NOT EXISTS banners (id INTEGER PRIMARY KEY AUTOINCREMENT, image TEXT NOT NULL, eyebrow TEXT, heading TEXT, subheading TEXT, cta_text TEXT, cta_link TEXT, active INTEGER DEFAULT 1, created_at DATETIME DEFAULT CURRENT_TIMESTAMP)`); } catch (_) {}
     try { sqliteDb.exec(`ALTER TABLE banners ADD COLUMN sort_order INTEGER DEFAULT 0`); } catch (_) {}
     try { sqliteDb.exec(`CREATE TABLE IF NOT EXISTS invoices (id INTEGER PRIMARY KEY AUTOINCREMENT, customer_name TEXT NOT NULL, customer_phone TEXT, customer_address TEXT, shipping_name TEXT, shipping_phone TEXT, shipping_address TEXT, shipping_city TEXT, shipping_state TEXT, shipping_pincode TEXT, total REAL NOT NULL, discount_amount REAL DEFAULT 0, notes TEXT, created_by INTEGER, created_at DATETIME DEFAULT CURRENT_TIMESTAMP)`); } catch (_) {}

@@ -247,8 +247,8 @@ router.post('/products/new', requireAdmin, upload.array('images', 10), csrfAfter
     const image = uploadedImages[0] || 'placeholder.jpg';
     const images = uploadedImages.length > 0 ? JSON.stringify(uploadedImages) : null;
     await db.run(
-      'INSERT INTO products (name, description, price, stock, image, images, category, dimension, material, care_instructions, origin, craft_type) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [name, description, parseFloat(price), parseInt(stock) || 0, image, images, category || 'general', dimension || null, material || null, care_instructions || null, origin || null, craft_type || null]
+      'INSERT INTO products (name, description, price, stock, image, images, category, dimension, material, care_instructions, origin, craft_type, artist_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [name, description, parseFloat(price), parseInt(stock) || 0, image, images, category || 'general', dimension || null, material || null, care_instructions || null, origin || null, craft_type || null, (req.body.artist_name || '').trim() || null]
     );
     res.redirect('/admin');
   } catch (err) {
@@ -283,8 +283,8 @@ router.post('/products/edit/:id', requireAdmin, upload.array('images', 10), csrf
     }
 
     await db.run(
-      'UPDATE products SET name=?, description=?, price=?, stock=?, image=?, images=?, category=?, dimension=?, material=?, care_instructions=?, origin=?, craft_type=? WHERE id=?',
-      [name, description, parseFloat(price), parseInt(stock) || 0, image, images, category || 'general', dimension || null, material || null, care_instructions || null, origin || null, craft_type || null, req.params.id]
+      'UPDATE products SET name=?, description=?, price=?, stock=?, image=?, images=?, category=?, dimension=?, material=?, care_instructions=?, origin=?, craft_type=?, artist_name=? WHERE id=?',
+      [name, description, parseFloat(price), parseInt(stock) || 0, image, images, category || 'general', dimension || null, material || null, care_instructions || null, origin || null, craft_type || null, (req.body.artist_name || '').trim() || null, req.params.id]
     );
     res.redirect('/admin');
   } catch (err) {
@@ -408,7 +408,13 @@ router.post('/reviews/request-all', requireAdmin, async (req, res) => {
 // ===== Bulk Export =====
 router.get('/products/export', requireAdmin, async (req, res) => {
   const XLSX = require('xlsx');
-  const products = await db.all('SELECT id, name, price, stock, category, description, material, origin, craft_type, care_instructions FROM products ORDER BY id');
+  const products = await db.all('SELECT id, name, price, stock, category, description, material, origin, craft_type, care_instructions, artist_name FROM products ORDER BY id');
+  sendProductsSheet(res, products, 'khori-products.xlsx');
+});
+
+// Shared Excel export (admin: all products; contributors: their own)
+function sendProductsSheet(res, products, filename) {
+  const XLSX = require('xlsx');
   const rows = products.map(p => ({
     ID: p.id,
     Name: p.name,
@@ -420,17 +426,31 @@ router.get('/products/export', requireAdmin, async (req, res) => {
     Origin: p.origin || '',
     'Craft Type': p.craft_type || '',
     'Care Instructions': p.care_instructions || '',
+    'Artist Name': p.artist_name || '',
   }));
   const wb = XLSX.utils.book_new();
   const ws = XLSX.utils.json_to_sheet(rows);
   // Column widths
-  ws['!cols'] = [{ wch: 6 }, { wch: 30 }, { wch: 10 }, { wch: 8 }, { wch: 20 }, { wch: 40 }, { wch: 20 }, { wch: 20 }, { wch: 20 }, { wch: 30 }];
+  ws['!cols'] = [{ wch: 6 }, { wch: 30 }, { wch: 10 }, { wch: 8 }, { wch: 20 }, { wch: 40 }, { wch: 20 }, { wch: 20 }, { wch: 20 }, { wch: 30 }, { wch: 24 }];
   XLSX.utils.book_append_sheet(wb, ws, 'Products');
   const buf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
-  res.setHeader('Content-Disposition', 'attachment; filename="khori-products.xlsx"');
+  res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
   res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   res.send(buf);
-});
+}
+
+// Reads one spreadsheet row. artist_name is undefined when the sheet has no
+// "Artist Name" column (older files), so existing values are left alone.
+function parseProductRow(row) {
+  const str = k => (row[k] || '').toString().trim();
+  const price = parseFloat(row['Price']), stock = parseInt(row['Stock']);
+  return {
+    id: row['ID'], name: str('Name'), price: isNaN(price) ? 0 : price, stock: isNaN(stock) ? 0 : stock,
+    category: str('Category') || 'general', description: str('Description'), material: str('Material'), origin: str('Origin'),
+    craft_type: str('Craft Type'), care_instructions: str('Care Instructions'),
+    artist_name: Object.prototype.hasOwnProperty.call(row, 'Artist Name') ? (str('Artist Name') || null) : undefined,
+  };
+}
 
 // ===== PDF downloads (catalogue + Create Your Basket) =====
 function sendPdf(builder, name) {
@@ -538,14 +558,16 @@ router.post('/products/import', requireAdmin, upload.single('bulkFile'), csrfAft
             'UPDATE products SET name=?, price=?, stock=?, category=?, description=?, material=?, origin=?, craft_type=?, care_instructions=? WHERE id=?',
             [name, isNaN(price) ? 0 : price, isNaN(stock) ? 0 : stock, category || 'general', description, material, origin, craft_type, care_instructions, id]
           );
+          const a = parseProductRow(row).artist_name;
+          if (a !== undefined) await db.run('UPDATE products SET artist_name = ? WHERE id = ?', [a, id]);
           updated++;
           continue;
         }
       }
       // New row — insert
       await db.run(
-        'INSERT INTO products (name, price, stock, category, description, material, origin, craft_type, care_instructions, image) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [name, isNaN(price) ? 0 : price, isNaN(stock) ? 0 : stock, category || 'general', description, material, origin, craft_type, care_instructions, 'placeholder.jpg']
+        'INSERT INTO products (name, price, stock, category, description, material, origin, craft_type, care_instructions, image, artist_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [name, isNaN(price) ? 0 : price, isNaN(stock) ? 0 : stock, category || 'general', description, material, origin, craft_type, care_instructions, 'placeholder.jpg', parseProductRow(row).artist_name ?? null]
       );
       added++;
     }
@@ -748,6 +770,7 @@ function productFields(body) {
     name, description, price: parseFloat(price), stock: parseInt(stock) || 0, category: category || 'general',
     dimension: (dim_l && dim_b && dim_h) ? `${dim_l.trim()} × ${dim_b.trim()} × ${dim_h.trim()}` : null,
     material: material || null, care_instructions: care_instructions || null, origin: origin || null, craft_type: craft_type || null,
+    artist_name: (body.artist_name || '').trim() || null,
   };
 }
 
@@ -789,10 +812,10 @@ router.post('/my/products/new', requireContributor, upload.array('images', 10), 
     if (!f.name || !(f.price >= 0)) { req.flash('error', 'Name and price are required.'); return res.redirect('/admin/my/products/new'); }
     const uploaded = await saveImages(req.files);
     await db.run(
-      `INSERT INTO products (name, description, price, stock, image, images, category, dimension, material, care_instructions, origin, craft_type, seller_id, approved, approval_status)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'pending')`,
+      `INSERT INTO products (name, description, price, stock, image, images, category, dimension, material, care_instructions, origin, craft_type, artist_name, seller_id, approved, approval_status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'pending')`,
       [f.name, f.description, f.price, f.stock, uploaded[0] || 'placeholder.jpg', uploaded.length ? JSON.stringify(uploaded) : null,
-       f.category, f.dimension, f.material, f.care_instructions, f.origin, f.craft_type, req.session.user.id]);
+       f.category, f.dimension, f.material, f.care_instructions, f.origin, f.craft_type, f.artist_name, req.session.user.id]);
     notify(OWNER_EMAIL, `New product awaiting approval: ${f.name}`,
       `<p><strong>${esc(req.session.user.name)}</strong> submitted <strong>${esc(f.name)}</strong> (₹${f.price}).</p><p><a href="${SITE_URL}/admin/approvals">Review in Approvals →</a></p>`);
     req.flash('error', '✓ Product submitted. It will appear on the website once Hathekhori approves it.');
@@ -820,9 +843,9 @@ router.post('/my/products/edit/:id', requireContributor, upload.array('images', 
     if (req.files && req.files.length) { const up = await saveImages(req.files); image = up[0]; images = JSON.stringify(up); }
     // Any change goes back for approval and is hidden until approved
     await db.run(
-      `UPDATE products SET name=?, description=?, price=?, stock=?, image=?, images=?, category=?, dimension=?, material=?, care_instructions=?, origin=?, craft_type=?,
+      `UPDATE products SET name=?, description=?, price=?, stock=?, image=?, images=?, category=?, dimension=?, material=?, care_instructions=?, origin=?, craft_type=?, artist_name=?,
        approved=0, approval_status='pending', approval_note=NULL WHERE id=? AND seller_id=?`,
-      [f.name, f.description, f.price, f.stock, image, images, f.category, f.dimension, f.material, f.care_instructions, f.origin, f.craft_type, product.id, req.session.user.id]);
+      [f.name, f.description, f.price, f.stock, image, images, f.category, f.dimension, f.material, f.care_instructions, f.origin, f.craft_type, f.artist_name, product.id, req.session.user.id]);
     notify(OWNER_EMAIL, `Product edited, awaiting approval: ${f.name}`,
       `<p><strong>${esc(req.session.user.name)}</strong> edited <strong>${esc(f.name)}</strong> (₹${f.price}).</p><p><a href="${SITE_URL}/admin/approvals">Review in Approvals →</a></p>`);
     req.flash('error', '✓ Changes submitted for approval. The product is hidden from the website until approved.');
@@ -832,6 +855,46 @@ router.post('/my/products/edit/:id', requireContributor, upload.array('images', 
     req.flash('error', 'Failed to update product. Please try again.');
     res.redirect('/admin/my/products/edit/' + req.params.id);
   }
+});
+
+// Contributor Excel: download / upload their own products only (changes go back for approval)
+router.get('/my/products/export', requireContributor, async (req, res) => {
+  const products = await db.all('SELECT id, name, price, stock, category, description, material, origin, craft_type, care_instructions, artist_name FROM products WHERE seller_id = ? ORDER BY id', [req.session.user.id]);
+  sendProductsSheet(res, products, 'my-hathekhori-products.xlsx');
+});
+
+router.post('/my/products/import', requireContributor, upload.single('bulkFile'), csrfAfterMulter, async (req, res) => {
+  const uid = req.session.user.id;
+  let updated = 0, added = 0, skipped = 0;
+  try {
+    const XLSX = require('xlsx');
+    const wb = XLSX.read(req.file.buffer, { type: 'buffer' });
+    for (const row of XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]])) {
+      const r = parseProductRow(row);
+      if (!r.name) { skipped++; continue; }
+      const own = r.id ? await db.get('SELECT id, artist_name FROM products WHERE id = ? AND seller_id = ?', [r.id, uid]) : null;
+      if (r.id && !own) { skipped++; continue; } // not theirs
+      if (own) {
+        await db.run(`UPDATE products SET name=?, price=?, stock=?, category=?, description=?, material=?, origin=?, craft_type=?, care_instructions=?, artist_name=?,
+          approved=0, approval_status='pending', approval_note=NULL WHERE id=? AND seller_id=?`,
+          [r.name, r.price, r.stock, r.category, r.description, r.material, r.origin, r.craft_type, r.care_instructions,
+           r.artist_name === undefined ? own.artist_name : r.artist_name, own.id, uid]);
+        updated++;
+      } else {
+        await db.run(`INSERT INTO products (name, price, stock, category, description, material, origin, craft_type, care_instructions, image, artist_name, seller_id, approved, approval_status)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'placeholder.jpg', ?, ?, 0, 'pending')`,
+          [r.name, r.price, r.stock, r.category, r.description, r.material, r.origin, r.craft_type, r.care_instructions, r.artist_name ?? null, uid]);
+        added++;
+      }
+    }
+    if (updated + added) notify(OWNER_EMAIL, `${esc(req.session.user.name)} uploaded ${updated + added} product(s) for approval`,
+      `<p><strong>${esc(req.session.user.name)}</strong> uploaded a spreadsheet: ${added} new, ${updated} updated.</p><p><a href="${SITE_URL}/admin/approvals">Review in Approvals →</a></p>`);
+    req.flash('error', `✓ Upload done: ${added} added, ${updated} updated${skipped ? `, ${skipped} skipped` : ''}. They'll appear on the website after approval.`);
+  } catch (err) {
+    console.error('Contributor import error:', err);
+    req.flash('error', '✗ Upload failed: ' + err.message);
+  }
+  res.redirect('/admin/my');
 });
 
 router.post('/my/products/delete/:id', requireContributor, async (req, res) => {

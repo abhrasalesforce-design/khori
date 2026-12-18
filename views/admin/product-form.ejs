@@ -34,6 +34,11 @@
       </div>
     </div>
 
+    <div class="form-row">
+      <label>Artist Name</label>
+      <input type="text" name="artist_name" value="<%= product ? (product.artist_name || '') : '' %>" placeholder="e.g. Raya Bhattacharjee" maxlength="120">
+    </div>
+
     <div class="form-row two-col">
       <div>
         <label>Price (₹) *</label>
